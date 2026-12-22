@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hostel registration</title>
+  <meta name="theme-color" content="#06050d">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="public-wrap" id="app"><div class="spinner"></div></div>
+  <script src="common.js"></script>
+  <script>
+    const token = new URLSearchParams(location.search).get('t');
+    const app = document.getElementById('app');
+    let data, slotId = null, rent = 0;
+
+    function fail(msg) {
+      app.innerHTML = `<div class="glass card" style="max-width:520px;margin:60px auto"><div class="empty"><div class="ic">${icon('alert', 26)}</div><b>Registration unavailable</b><div>${esc(msg)}</div></div></div>`;
+    }
+
+    async function load() {
+      try {
+        const res = await fetch('/api/public/reg/' + encodeURIComponent(token || ''));
+        data = await res.json();
+        if (!res.ok) return fail(data.error || 'Invalid link');
+        render();
+      } catch { fail('Could not reach the hostel server.'); }
+    }
+
+    function render() {
+      const h = data.hostel;
+      const free = data.rooms.reduce((a, r) => a + r.slots.filter((s) => !s.taken).length, 0);
+      app.innerHTML = `
+      <div class="glass public-hero"><div class="brand-logo" style="width:54px;height:54px;border-radius:17px">${icon('building', 26)}</div>
+        <div><h1>${esc(h.name)}</h1><p>${esc(h.address || '')}${h.phone ? ' · ' + esc(h.phone) : ''}</p></div></div>
+      <form class="glass card" id="f" novalidate>
+        <div class="card-head"><div><h3>1. Choose your room & bed</h3><p>${free} bed(s) available. Tap a free bed to select it.</p></div></div>
+        <div id="beds"></div>
+        <div class="form-grid" style="margin-top:22px">
+          <div class="form-section">2. Your details</div>
+          <label class="field"><span>Full name *</span><input name="name" required></label>
+          <label class="field"><span>Father’s name</span><input name="father_name"></label>
+          <label class="field"><span>WhatsApp number *</span><input name="phone" type="tel" required placeholder="03001234567"><small>Fee reminders and receipts come here</small></label>
+          <label class="field"><span>Guardian phone</span><input name="guardian_phone" type="tel"></label>
+          <label class="field"><span>CNIC / B-Form</span><input name="cnic" placeholder="35202-1234567-1"></label>
+          <label class="field"><span>Email</span><input name="email" type="email"></label>
+          <label class="field"><span>Institute / workplace</span><input name="institute"></label>
+          <label class="field"><span>Home address</span><input name="address"></label>
+          <div class="form-section">3. Meal plan</div>
+          <div class="field full"><div class="seg">
+            <label><input type="radio" name="meal" value="1" checked><span>${icon('meal', 15)} With meal</span></label>
+            <label><input type="radio" name="meal" value="0"><span>Without meal (−${num(h.meal_deduction)})</span></label></div></div>
+          <div class="full notice" id="summary">${icon('wallet', 20)}<div>Select a bed to see your monthly fee.</div></div>
+          <button class="btn primary full" style="height:48px">Submit registration</button>
+        </div>
+      </form>`;
+      renderBedPicker(document.getElementById('beds'), data.rooms, null, (sid, room) => { slotId = sid; rent = room.rent_per_slot; summary(); });
+      document.querySelectorAll('[name=meal]').forEach((r) => r.addEventListener('change', summary));
+      document.getElementById('f').addEventListener('submit', submit);
+    }
+
+    function summary() {
+      if (!slotId) return;
+      const h = data.hostel;
+      const meal = document.querySelector('[name=meal]:checked').value === '1';
+      const fee = Math.max(0, rent - (meal ? 0 : h.meal_deduction));
+      const room = data.rooms.find((r) => r.slots.some((s) => s.id === slotId));
+      const bed = room.slots.find((s) => s.id === slotId);
+      document.getElementById('summary').innerHTML = `${icon('wallet', 20)}<div>
+        <b>Room ${esc(room.number)} · ${esc(bed.label)}</b> · ${meal ? 'with meal' : 'without meal'}<br>
+        Monthly fee: <b>${pkr(fee)}</b> · Refundable security deposit: <b>${pkr(h.default_deposit)}</b>${h.default_mattress ? ` · Mattress: <b>${pkr(h.default_mattress)}</b>` : ''}</div>`;
+    }
+
+    async function submit(e) {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      if (!slotId) return toast('Please select a room and bed first', 'error');
+      f.slot_id = slotId;
+      const btn = e.target.querySelector('button.primary');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/public/reg/' + encodeURIComponent(token), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(f) });
+        const r = await res.json();
+        if (!res.ok) { toast(r.error || 'Could not submit', 'error'); if (/taken/.test(r.error || '')) load(); return; }
+        app.innerHTML = `<div class="glass card" style="max-width:520px;margin:60px auto"><div class="empty">
+          <div class="ic" style="color:var(--green)">${icon('check', 28)}</div><b>Registration submitted!</b>
+          <div>Thank you, ${esc(f.name)}. The hostel will review your registration and confirm on WhatsApp.</div></div></div>`;
+      } catch { toast('Network error, please try again', 'error'); }
+      finally { btn.disabled = false; }
+    }
+
+    load();
+  </script>
+</body>
+</html>

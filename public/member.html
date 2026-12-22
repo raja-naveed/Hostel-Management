@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My hostel account</title>
+  <meta name="theme-color" content="#06050d">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="public-wrap" id="app"><div class="spinner"></div></div>
+  <script src="common.js"></script>
+  <script>
+    const token = new URLSearchParams(location.search).get('t');
+    const app = document.getElementById('app');
+    const METHODS = ['JazzCash', 'EasyPaisa', 'Bank transfer', 'Cash', 'Other'];
+
+    async function load() {
+      const res = await fetch('/api/public/member/' + encodeURIComponent(token || ''));
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        app.innerHTML = `<div class="glass card" style="max-width:520px;margin:60px auto"><div class="empty"><div class="ic">${icon('alert', 26)}</div><b>Account not found</b><div>${esc(d.error || 'Invalid link')}</div></div></div>`;
+        return;
+      }
+      render(d);
+    }
+
+    function render(d) {
+      const m = d.member, h = d.hostel;
+      const rows = [
+        ...d.charges.map((c) => ({ date: c.date, text: c.description || c.type, amt: c.amount, kind: 'charge', fine: c.type === 'fine' })),
+        ...d.payments.map((p) => ({ date: p.date, text: p.source === 'deposit' ? 'Adjusted from security deposit' : `Payment${p.method ? ' · ' + p.method : ''}`, amt: p.amount, kind: 'payment' })),
+      ].sort((a, b) => b.date.localeCompare(a.date));
+      app.innerHTML = `
+      <div class="glass public-hero">${avatar(m.name, 'lg')}
+        <div style="flex:1"><h1>${esc(m.name)}</h1><p>${esc(h.name)}${m.room ? ` · Room ${esc(m.room)} · ${esc(m.slot)}` : ''} · ${m.meal ? 'With meal' : 'Without meal'}</p></div></div>
+      <div class="grid g-2">
+        <div class="glass stat hero"><div class="label"><span class="ic">${icon('wallet', 18)}</span>Amount due</div>
+          <div class="value ${m.balance > 0 ? 'down' : 'up'}"><small>PKR</small>${num(Math.max(m.balance, 0))}</div>
+          <div class="foot">${m.balance > 0 ? `Please pay by the ${h.due_day}th${h.late_fine ? ` to avoid a ${pkr(h.late_fine)} late fine` : ''}` : m.balance < 0 ? `Advance paid: ${pkr(-m.balance)}` : 'All paid. Thank you!'}</div><div class="bar"></div></div>
+        <div class="glass stat"><div class="label"><span class="ic">${icon('home', 18)}</span>Monthly fee</div>
+          <div class="value"><small>PKR</small>${num(m.monthly_fee)}</div><div class="foot">Security deposit held: ${pkr(m.deposit_held)}</div></div>
+      </div>
+      ${m.status === 'pending' ? `<div class="notice amber mt">${icon('clock', 20)}<div>Your registration is waiting for approval by the hostel.</div></div>` : ''}
+      <div class="grid g-2 mt">
+        <div class="glass card">
+          <div class="card-head"><div><h3>Already paid? Tell the hostel</h3><p>Submit your payment details. The hostel confirms it and sends you a receipt on WhatsApp.</p></div></div>
+          ${h.payment_info ? `<div class="notice" style="margin-bottom:14px">${icon('cash', 20)}<div><b>How to pay</b><br>${esc(h.payment_info).replace(/\n/g, '<br>')}</div></div>` : ''}
+          <form id="claim" class="form-grid">
+            <label class="field"><span>Amount paid (PKR)</span><input name="amount" type="number" min="1" required value="${m.balance > 0 ? m.balance : ''}"></label>
+            <label class="field"><span>Paid via</span><select name="method">${METHODS.map((x) => `<option>${x}</option>`).join('')}</select></label>
+            <label class="field full"><span>Transaction ID / reference</span><input name="reference" placeholder="e.g. TID 123456789"></label>
+            <label class="field full"><span>Note (optional)</span><input name="note"></label>
+            <button class="btn primary full" ${m.status === 'active' ? '' : 'disabled'}>${icon('send', 16)} Submit payment claim</button>
+          </form>
+          ${d.claims.length ? `<div class="list" style="margin-top:16px">${d.claims.map((c) => `<div class="list-item"><div class="grow"><b>${pkr(c.amount)} · ${esc(c.method || '')}</b><small>${esc(c.reference || '')} · ${fmtDate(c.created_at)}</small></div>
+            <span class="badge ${c.status === 'approved' ? 'green' : c.status === 'rejected' ? 'red' : 'amber'}">${c.status}</span></div>`).join('')}</div>` : ''}
+        </div>
+        <div class="glass card"><div class="card-head"><h3>Account history</h3></div>
+          <div class="list">${rows.map((r) => `<div class="list-item"><div class="grow"><b>${esc(r.text)}</b><small>${fmtDate(r.date)}</small></div>
+            <b class="nowrap ${r.kind === 'payment' ? 'money-pos' : r.fine ? 'money-neg' : ''}">${r.kind === 'payment' ? '−' : '+'} ${pkr(r.amt)}</b></div>`).join('') || '<div class="empty sm">No transactions yet</div>'}</div>
+        </div>
+      </div>
+      <p class="small dim" style="text-align:center;margin-top:20px">Questions? Contact ${esc(h.name)}${h.phone ? ' at ' + esc(h.phone) : ''}.</p>`;
+      document.getElementById('claim').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = Object.fromEntries(new FormData(e.target));
+        const res = await fetch(`/api/public/member/${encodeURIComponent(token)}/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(f) });
+        const r = await res.json().catch(() => ({}));
+        if (!res.ok) return toast(r.error || 'Could not submit', 'error');
+        toast('Claim submitted. The hostel will confirm it soon.');
+        load();
+      });
+    }
+    load();
+  </script>
+</body>
+</html>
