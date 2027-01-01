@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, ArrowLeft, Banknote, BedDouble, Building2, Check, Clock, Copy, DoorOpen, Home, MessageCircle, MoveHorizontal,
+  AlertTriangle, ArrowLeft, Banknote, BedDouble, Building2, Check, Clock, Copy, DoorOpen, Home, IdCard, MessageCircle, MoveHorizontal,
   Pencil, Phone, Plus, Send, ShieldCheck, Trash2, Wallet, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -71,6 +71,7 @@ export default function MemberDetail() {
               <StatusBadge status={m.status} /><MealBadge meal={m.meal} />
             </div>
             <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-muted-foreground">
+              <span className="flex items-center gap-1.5 font-mono text-xs"><IdCard className="size-3.5" />{m.member_code}</span>
               <span className="flex items-center gap-1.5"><Phone className="size-3.5" />{m.phone}</span>
               <span className="flex items-center gap-1.5"><BedDouble className="size-3.5" />{m.room ? `Room ${m.room} · ${m.slot}` : 'No bed'}</span>
               <span className="flex items-center gap-1.5"><Building2 className="size-3.5" />{m.hostel}</span>
@@ -103,7 +104,7 @@ export default function MemberDetail() {
       {active && (
         <GlassCard className="mt-4 py-3">
           <div className="flex flex-wrap items-center gap-2 px-4">
-            <Button size="sm" variant="outline" onClick={() => open((c) => <FineDialog memberId={m.id} onClose={c} />)}><AlertTriangle /> Add fine</Button>
+            <Button size="sm" variant="outline" onClick={() => open((c) => <FineDialog member={m} onClose={c} />)}><AlertTriangle /> Add fine</Button>
             <Button size="sm" variant="outline" onClick={() => open((c) => <ChargeDialog memberId={m.id} onClose={c} />)}><Plus /> Add charge</Button>
             <Button size="sm" variant="outline" disabled={m.deposit_held <= 0} onClick={() => open((c) => <DeductDialog member={m} onClose={c} />)}><ShieldCheck /> Deduct from deposit</Button>
             <Button size="sm" variant="outline" disabled={m.balance <= 0} onClick={async () => { await post(`/members/${m.id}/remind`); notifyQueued('Due reminder created'); refresh(); }}><Send /> Send due reminder</Button>
@@ -171,7 +172,7 @@ export default function MemberDetail() {
             <SectionTitle title="Details" />
             <CardContent>
               <dl className="grid grid-cols-[130px_1fr] gap-x-4 gap-y-2.5 text-sm">
-                {[['Father’s name', m.father_name], ['CNIC', m.cnic], ['Guardian phone', m.guardian_phone], ['Email', m.email],
+                {[['Member ID', m.member_code], ['Father’s name', m.father_name], ['CNIC', m.cnic], ['Guardian phone', m.guardian_phone], ['Email', m.email],
                   ['Institute / work', m.institute], ['Address', m.address], ['Registered via', m.source === 'link' ? 'QR / link' : 'Admin form'],
                   ...(m.notes ? [['Notes', m.notes]] : [])].map(([k, v]) => (
                   <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="break-words">{v || '—'}</dd></div>

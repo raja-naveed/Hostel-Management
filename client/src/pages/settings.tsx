@@ -8,6 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { ErrorBox, GlassCard, PageHeader, PageSkeleton, Pill, SectionTitle } from '@/components/common';
+import { BackupCard } from '@/components/backup-card';
+import { ThemePicker } from '@/components/theme';
 import { api, post, put } from '@/lib/api';
 import { useData, useStore } from '@/lib/store';
 import { fmtDate } from '@/lib/format';
@@ -26,11 +28,11 @@ export default function Settings() {
   return (
     <>
       <PageHeader eyebrow="Platform configuration" title="Settings" />
-      <div className="grid gap-4 lg:grid-cols-2">
-        <GlassCard>
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        <GlassCard className="content-start">
           <SectionTitle title="WhatsApp Cloud API" description="Meta WhatsApp Business Platform" action={<Pill tone={wa.configured ? 'green' : 'amber'}>{wa.configured ? 'Connected' : 'Manual mode'}</Pill>} />
           <CardContent className="grid gap-5">
-            <dl className="grid grid-cols-[150px_1fr] gap-y-2 text-sm">
+            <dl className="grid grid-cols-[130px_1fr] gap-y-2 text-sm">
               <dt className="text-muted-foreground">Phone number ID</dt><dd>{wa.phone_number_id || 'Not set'}</dd>
               <dt className="text-muted-foreground">Message template</dt><dd>{wa.template || 'None (text messages)'}</dd>
               <dt className="text-muted-foreground">Webhook</dt><dd className="break-all">{wa.webhook ? `Verify token set · ${s.public_url}/webhook` : 'Not set'}</dd>
@@ -73,6 +75,14 @@ export default function Settings() {
             <SectionTitle title="Admin account" description={<>Signed in as <b>{s.admin}</b></>} />
             <CardContent className="text-sm text-muted-foreground">To change the username or password, edit <Code>ADMIN_USER</Code> / <Code>ADMIN_PASSWORD</Code> in the <Code>.env</Code> file and restart the server.</CardContent>
           </GlassCard>
+        </div>
+
+        <div className="grid content-start gap-4 lg:col-span-2 lg:grid-cols-2 xl:col-span-1 xl:grid-cols-1">
+          <GlassCard>
+            <SectionTitle title="Appearance" description="Saved on this browser" />
+            <CardContent><ThemePicker /></CardContent>
+          </GlassCard>
+          <BackupCard />
         </div>
       </div>
     </>

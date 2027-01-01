@@ -88,7 +88,7 @@ function MealToggle({ value, onChange, deduction }: { value: boolean; onChange: 
   const opt = (v: boolean, label: ReactNode) => (
     <button type="button" onClick={() => onChange(v)}
       className={cn('inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium transition',
-        value === v ? 'bg-zinc-900 text-white' : 'text-muted-foreground hover:text-foreground')}>
+        value === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
       {label}
     </button>
   );
@@ -206,6 +206,9 @@ export function MemberDialog({ member, preset = {}, onClose }: Close & { member?
         <Separator className="sm:col-span-2" />
         <Field label="Full name"><Input name="name" defaultValue={m?.name} required /></Field>
         <Field label="Father’s name"><Input name="father_name" defaultValue={m?.father_name} /></Field>
+        <Field label="Member ID" hint={m ? undefined : 'Leave empty to generate one'} className="sm:col-span-2">
+          <Input name="member_code" defaultValue={m?.member_code} maxLength={20} placeholder="STU-…" className="font-mono" />
+        </Field>
         <Field label="WhatsApp number" hint="Reminders and receipts go to this number"><Input name="phone" type="tel" defaultValue={m?.phone} required placeholder="03001234567" /></Field>
         <Field label="Guardian phone"><Input name="guardian_phone" type="tel" defaultValue={m?.guardian_phone} /></Field>
         <Field label="CNIC / B-Form"><Input name="cnic" defaultValue={m?.cnic} placeholder="35202-1234567-1" /></Field>
@@ -273,17 +276,125 @@ export function PaymentDialog({ member, onClose }: Close & { member: any }) {
   );
 }
 
-export function FineDialog({ memberId, onClose }: Close & { memberId: number }) {
-  const { refresh, notifyQueued } = useStore();
+/** Without `member`, the dialog asks which active member to fine. */
+export function FineDialog({ member, onClose }: Close & { member?: any }) {
+  const { refresh, notifyQueued, q } = useStore();
+  const [list, setList] = useState<any[]>([]);
+  const [picked, setPicked] = useState('');
+  const [amount, setAmount] = useState('');
+  useEffect(() => { if (!member) api<any[]>('/members' + q({ status: 'active' })).then(setList).catch((e) => toast.error(e.message)); }, [member, q]);
+  const m = member || list.find((x) => String(x.id) === picked);
+  const value = Math.max(0, Number(amount) || 0);
+  const fromDeposit = Math.min(value, m?.deposit_held || 0);
   return (
-    <FormDialog title="Add fine" submitLabel="Add fine" onClose={onClose}
-      onSubmit={async (fd) => { await post('/charges', { ...obj(fd), type: 'fine', member_id: memberId, notify: fd.has('notify') }); notifyQueued('Fine added'); refresh(); }}>
+    <FormDialog title={member ? `Add fine · ${member.name}` : 'Apply a fine'} submitLabel="Add fine" onClose={onClose}
+      description="The fine is taken from the security deposit first. Anything left is added to the balance."
+      onSubmit={async (fd) => {
+        if (!m) throw new Error('Choose a member');
+        const r = await post('/charges', { ...obj(fd), type: 'fine', member_id: m.id, notify: fd.has('notify') });
+        const what = r.deducted ? `Fine added · ${pkr(r.deducted)} taken from deposit` : 'Fine added';
+        if (fd.has('notify')) notifyQueued(what); else toast.success(what);
+        refresh();
+      }}>
+      {!member && (
+        <Field label="Member">
+          <NativeSelect name="member" placeholder="Choose a member" value={picked} onValueChange={setPicked}
+            options={list.map((x) => [x.id, `${x.name} · ${x.room ? 'Room ' + x.room : 'No bed'} · ${x.member_code}`])} />
+        </Field>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Amount (PKR)"><Input name="amount" type="number" min={1} required /></Field>
+        <Field label="Amount (PKR)"><Input name="amount" type="number" min={1} required value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
         <Field label="Date"><Input name="date" type="date" defaultValue={todayStr()} /></Field>
         <Field label="Reason" className="sm:col-span-2"><Input name="description" placeholder="e.g. Late night entry, damage to furniture" /></Field>
       </div>
+      {m && (
+        <div className="grid animate-in grid-cols-3 gap-2 text-center fade-in-0 slide-in-from-bottom-1" data-testid="fine-preview">
+          {[['Deposit held', m.deposit_held], ['From deposit', fromDeposit], ['Added to balance', value - fromDeposit]].map(([k, v]) => (
+            <div key={k} className="rounded-xl border bg-muted/40 px-2 py-2.5"><div className="text-xs text-muted-foreground">{k}</div><div className="font-semibold tabular-nums">{pkr(v)}</div></div>
+          ))}
+        </div>
+      )}
       <CheckField name="notify" label="Notify member on WhatsApp" />
+    </FormDialog>
+  );
+}
+
+export function DepositPaymentDialog({ member, onClose }: Close & { member: any }) {
+  const { refresh, notifyQueued } = useStore();
+  return (
+    <FormDialog title={`Receive deposit · ${member.name}`} submitLabel="Record deposit" onClose={onClose}
+      onSubmit={async (fd) => {
+        await post(`/members/${member.id}/deposit-payment`, { ...obj(fd), notify: fd.has('notify') });
+        if (fd.has('notify')) notifyQueued('Deposit recorded'); else toast.success('Deposit recorded');
+        refresh();
+      }}>
+      <Note icon={ShieldCheck}>
+        Still to collect: <b>{pkr(member.collectible)}</b>
+        <span className="block text-xs text-muted-foreground">
+          {[member.uncollected > 0 && `${pkr(member.uncollected)} never paid`, member.shortfall > 0 && `${pkr(member.shortfall)} used by deductions`].filter(Boolean).join(' · ')}
+        </span>
+      </Note>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Amount (PKR)"><Input name="amount" type="number" min={1} max={member.collectible} required defaultValue={member.collectible} /></Field>
+        <Field label="Date"><Input name="date" type="date" defaultValue={todayStr()} /></Field>
+        <Field label="Method" className="sm:col-span-2"><NativeSelect name="method" defaultValue="Cash" options={METHODS.map((x) => [x, x])} /></Field>
+      </div>
+      <CheckField name="notify" label="Send payment receipt on WhatsApp" />
+    </FormDialog>
+  );
+}
+
+// ------------------------------------------------------------------ Staff
+export const STAFF_ROLES = ['Chef', 'Helper', 'Guard', 'Cleaner', 'Warden', 'Manager', 'Other'];
+
+export function StaffDialog({ staff, onClose }: Close & { staff?: any }) {
+  const { refresh, hostels, hostelId } = useStore();
+  const s = staff || {};
+  if (!hostels.length) return null;
+  return (
+    <FormDialog title={s.id ? `Edit ${s.name}` : 'Add staff member'} submitLabel={s.id ? 'Save changes' : 'Add staff'} onClose={onClose}
+      onSubmit={async (fd) => {
+        if (s.id) await put('/staff/' + s.id, obj(fd)); else await post('/staff', obj(fd));
+        toast.success('Staff member saved'); refresh();
+      }}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Full name" className="sm:col-span-2"><Input name="name" defaultValue={s.name} required /></Field>
+        <Field label="Hostel"><NativeSelect name="hostel_id" defaultValue={String(s.hostel_id || hostelId || hostels[0].id)} options={hostels.map((h) => [h.id, h.name])} /></Field>
+        <Field label="Role"><NativeSelect name="role" defaultValue={s.role || 'Chef'} options={STAFF_ROLES.map((x) => [x, x])} /></Field>
+        <Field label="Phone"><Input name="phone" type="tel" defaultValue={s.phone} placeholder="03001234567" /></Field>
+        <Field label="Monthly salary (PKR)"><Input name="salary" type="number" min={1} required defaultValue={s.salary} /></Field>
+        <Field label="Joining date"><Input name="joining_date" type="date" defaultValue={s.joining_date || todayStr()} /></Field>
+        <Field label="Status"><NativeSelect name="status" defaultValue={s.status || 'active'} options={[['active', 'Active'], ['left', 'Left']]} /></Field>
+        <Field label="Notes" className="sm:col-span-2"><Input name="notes" defaultValue={s.notes} /></Field>
+      </div>
+    </FormDialog>
+  );
+}
+
+export function SalaryDialog({ staff, payments, onClose }: Close & { staff: any; payments: any[] }) {
+  const { refresh } = useStore();
+  const remaining = (month: string) =>
+    Math.max(0, staff.salary - payments.filter((p) => p.staff_id === staff.id && p.month === month).reduce((a, p) => a + p.amount, 0));
+  const [month, setMonth] = useState<string>(staff.month);
+  const [amount, setAmount] = useState(String(remaining(staff.month) || ''));
+  return (
+    <FormDialog title={`Pay salary · ${staff.name}`} submitLabel="Record payment" onClose={onClose}
+      onSubmit={async (fd) => {
+        await post(`/staff/${staff.id}/salaries`, { ...obj(fd), add_expense: fd.has('add_expense') });
+        toast.success(fd.has('add_expense') ? 'Salary recorded and added to expenses' : 'Salary recorded');
+        refresh();
+      }}>
+      <Note icon={Wallet}>Monthly salary <b>{pkr(staff.salary)}</b> · Unpaid for this month: <b>{pkr(remaining(month))}</b></Note>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Salary month">
+          <Input name="month" type="month" required value={month} onChange={(e) => { setMonth(e.target.value); setAmount(String(remaining(e.target.value) || '')); }} />
+        </Field>
+        <Field label="Amount (PKR)"><Input name="amount" type="number" min={1} required value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+        <Field label="Method"><NativeSelect name="method" defaultValue="Cash" options={METHODS.map((x) => [x, x])} /></Field>
+        <Field label="Payment date"><Input name="date" type="date" defaultValue={todayStr()} /></Field>
+        <Field label="Note" className="sm:col-span-2"><Input name="note" /></Field>
+      </div>
+      <CheckField name="add_expense" label="Add to expenses under “Staff salaries”" />
     </FormDialog>
   );
 }

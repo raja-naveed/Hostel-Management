@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Balance, Empty, ErrorBox, GlassCard, MemberAvatar, PageHeader, PageSkeleton, Pill } from '@/components/common';
 import { ApproveClaimDialog, DeductDialog, PaymentDialog } from '@/components/forms';
+import { MarkPaidButton } from '@/components/mark-paid';
 import { GenerateDuesButton, remindAll } from '@/pages/dashboard';
 import { api, del, post } from '@/lib/api';
 import { useData, useStore } from '@/lib/store';
@@ -65,9 +66,10 @@ export default function Fees() {
                       <TableCell className="text-right"><Balance value={m.balance} /></TableCell>
                       <TableCell className="pr-6" onClick={stop}>
                         <div className="flex justify-end gap-1.5">
-                          <Button size="sm" variant="outline" onClick={async () => { await post(`/members/${m.id}/remind`); notifyQueued('Due reminder created'); refresh(); }}><Send /> Remind</Button>
+                          <Button size="icon-sm" variant="outline" title="Send due reminder" onClick={async () => { await post(`/members/${m.id}/remind`); notifyQueued('Due reminder created'); refresh(); }}><Send /></Button>
                           {m.deposit_held > 0 && <Button size="icon-sm" variant="outline" title="Deduct from deposit" onClick={() => dialogs.open((c) => <DeductDialog member={m} onClose={c} />)}><ShieldCheck /></Button>}
-                          <Button size="sm" onClick={() => dialogs.open((c) => <PaymentDialog member={m} onClose={c} />)}><Banknote /> Pay</Button>
+                          <Button size="sm" variant="outline" title="Record a part or non-cash payment" onClick={() => dialogs.open((c) => <PaymentDialog member={m} onClose={c} />)}><Banknote /> Pay</Button>
+                          <MarkPaidButton member={m} />
                         </div>
                       </TableCell>
                     </TableRow>

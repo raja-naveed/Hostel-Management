@@ -61,9 +61,11 @@ export const templates = {
     `Please pay by the ${ordinal(h.due_day)} of the month` +
     (h.late_fine > 0 ? ` to avoid a late fine of ${money(h.late_fine)}.` : '.') +
     `\nDetails & payment claim: ${portalUrl(m)}`,
-  fine: (m, h, amount, bal, reason) =>
+  fine: (m, h, amount, bal, reason, deducted = 0, held = 0) =>
     `Dear ${m.name}, a fine of ${money(amount)} has been added to your account at ${h.name}` +
-    (reason ? ` (${reason})` : '') + `. Total due now: ${money(bal)}.\n${portalUrl(m)}`,
+    (reason ? ` (${reason})` : '') + '.' +
+    (deducted > 0 ? ` ${money(deducted)} has been deducted from your security deposit (remaining: ${money(held)}).` : '') +
+    ` Total due now: ${money(Math.max(bal, 0))}.\n${portalUrl(m)}`,
   receipt: (m, h, amount, bal) =>
     `Payment received ✅\n${money(amount)} from ${m.name} at ${h.name}.\nRemaining balance: ${money(Math.max(bal, 0))}` +
     (bal < 0 ? ` (advance ${money(-bal)})` : '') + `. Thank you!`,
@@ -116,6 +118,21 @@ export async function sendMessageRow(id) {
 
 export function notifyMember(m, kind, body) {
   return queueMessage({ hostel_id: m.hostel_id, member_id: m.id, phone: m.phone, kind, body });
+}
+
+// ---------- Staff salaries ----------
+export const SALARY_CATEGORY = 'Staff salaries';
+
+/** Records a salary payment and, by default, the matching expense so profit reports include it. */
+export function recordSalary(staff, { amount, month, method = 'Cash', date = today(), note = '', addExpense = true }) {
+  return tx(() => {
+    const expenseId = addExpense
+      ? Number(run('INSERT INTO expenses(hostel_id,category,description,amount,date) VALUES(?,?,?,?,?)',
+        staff.hostel_id, SALARY_CATEGORY, `Salary: ${staff.name} (${staff.role}) for ${month}`, amount, date).lastInsertRowid)
+      : null;
+    return Number(run('INSERT INTO salary_payments(staff_id,hostel_id,amount,month,method,date,note,expense_id) VALUES(?,?,?,?,?,?,?,?)',
+      staff.id, staff.hostel_id, amount, month, method, date, note, expenseId).lastInsertRowid);
+  });
 }
 
 // ---------- Member lifecycle ----------

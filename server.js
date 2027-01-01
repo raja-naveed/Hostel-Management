@@ -4,17 +4,20 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
-import { all, get, run, tx, BAL } from './db.js';
+import { all, get, run, tx, BAL, newMemberCode } from './db.js';
+import { createBackup, restoreBackup } from './backup.js';
 import { waConfigured, normalizePhone } from './whatsapp.js';
 import {
   PORT, today, period, int, newToken, setting, setSetting, publicBase, portalUrl, regUrl,
   balanceOf, hostelOf, memberOf, placeOf, templates, queueMessage, sendMessageRow, notifyMember,
-  activateMember, runJobs, lanIp,
+  activateMember, runJobs, lanIp, recordSalary,
 } from './core.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+const parseJson = express.json({ limit: '1mb' });
+// /api/restore has its own larger parser, which runs only after the login check.
+app.use((req, res, next) => (req.path === '/api/restore' ? next() : parseJson(req, res, next)));
 const clientDist = path.join(root, 'client', 'dist');
 app.use(express.static(clientDist, { index: false }));
 
@@ -43,6 +46,14 @@ function assertSlotFree(slotId, hostelId, exceptMemberId = 0) {
   need(s.hostel_id === Number(hostelId), 'That bed belongs to another hostel');
   need(!get(`SELECT 1 x FROM members WHERE slot_id=? AND status IN ('active','pending') AND id<>?`, slotId, exceptMemberId),
     'That bed is already taken — please choose another one');
+}
+
+function memberCode(input, exceptId = 0) {
+  const code = String(input ?? '').trim();
+  if (!code) return newMemberCode();
+  need(code.length <= 20, 'Member ID must be 20 characters or fewer');
+  need(!get('SELECT 1 x FROM members WHERE member_code=? COLLATE NOCASE AND id<>?', code, exceptId), `Member ID ${code} is already in use`);
+  return code;
 }
 
 const MEMBER_SELECT = `SELECT m.*, h.name hostel, r.number room, r.id room_id, s.label slot, ${BAL} balance
@@ -82,10 +93,10 @@ app.post('/api/public/reg/:token', (req, res) => {
   const id = tx(() => {
     assertSlotFree(Number(b.slot_id), h.id);
     return Number(run(
-      `INSERT INTO members(hostel_id,slot_id,name,father_name,cnic,phone,guardian_phone,email,address,institute,meal,monthly_fee,security_deposit,mattress,status,source,token)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending','link',?)`,
+      `INSERT INTO members(hostel_id,slot_id,name,father_name,cnic,phone,guardian_phone,email,address,institute,meal,monthly_fee,security_deposit,mattress,status,source,token,member_code)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending','link',?,?)`,
       h.id, Number(b.slot_id), b.name.trim(), b.father_name, b.cnic, b.phone, b.guardian_phone, b.email, b.address, b.institute,
-      meal, memberFee(h, Number(b.slot_id), meal), h.default_deposit, h.default_mattress, newToken(),
+      meal, memberFee(h, Number(b.slot_id), meal), h.default_deposit, h.default_mattress, newToken(), newMemberCode(),
     ).lastInsertRowid);
   });
   res.json({ ok: true, id });
@@ -284,9 +295,9 @@ app.get('/api/members', (req, res) => {
   const params = [...p];
   if (req.query.status) { where += ' AND m.status=?'; params.push(req.query.status); }
   if (req.query.q) {
-    where += ' AND (m.name LIKE ? OR m.phone LIKE ? OR m.cnic LIKE ? OR r.number LIKE ?)';
+    where += ' AND (m.name LIKE ? OR m.phone LIKE ? OR m.cnic LIKE ? OR r.number LIKE ? OR m.member_code LIKE ?)';
     const like = `%${req.query.q}%`;
-    params.push(like, like, like, like);
+    params.push(like, like, like, like, like);
   }
   res.json(all(`${MEMBER_SELECT} ${where} ORDER BY m.status='pending' DESC, m.name COLLATE NOCASE`, ...params));
 });
@@ -320,10 +331,10 @@ app.post('/api/members', (req, res) => {
   const id = tx(() => {
     assertSlotFree(Number(b.slot_id), h.id);
     return Number(run(
-      `INSERT INTO members(hostel_id,slot_id,${MEMBER_FIELDS},meal,monthly_fee,security_deposit,mattress,other_charges,other_desc,join_date,status,source,token)
-       VALUES(?,?,${MEMBER_FIELDS.map(() => '?')},?,?,?,?,?,?,?,'pending','admin',?)`,
+      `INSERT INTO members(hostel_id,slot_id,${MEMBER_FIELDS},meal,monthly_fee,security_deposit,mattress,other_charges,other_desc,join_date,status,source,token,member_code)
+       VALUES(?,?,${MEMBER_FIELDS.map(() => '?')},?,?,?,?,?,?,?,'pending','admin',?,?)`,
       h.id, Number(b.slot_id), ...MEMBER_FIELDS.map((k) => (k === 'name' ? b.name.trim() : b[k])),
-      meal, fee, int(b.security_deposit), int(b.mattress), int(b.other_charges), b.other_desc, b.join_date || today(), newToken(),
+      meal, fee, int(b.security_deposit), int(b.mattress), int(b.other_charges), b.other_desc, b.join_date || today(), newToken(), memberCode(b.member_code),
     ).lastInsertRowid);
   });
   activateMember(id, { welcome: b.send_welcome !== false });
@@ -341,10 +352,11 @@ app.put('/api/members/:id', (req, res) => {
   if (slotId !== m.slot_id) assertSlotFree(slotId, m.hostel_id, m.id);
   const h = hostelOf(m.hostel_id);
   const fee = b.monthly_fee !== '' && b.monthly_fee != null ? int(b.monthly_fee) : memberFee(h, slotId, meal);
-  run(`UPDATE members SET ${MEMBER_FIELDS.map((f) => f + '=?')}, meal=?, monthly_fee=?, slot_id=?, security_deposit=?, mattress=?, join_date=? WHERE id=?`,
+  const code = String(b.member_code ?? '').trim() ? memberCode(b.member_code, m.id) : m.member_code;
+  run(`UPDATE members SET ${MEMBER_FIELDS.map((f) => f + '=?')}, meal=?, monthly_fee=?, slot_id=?, security_deposit=?, mattress=?, join_date=?, member_code=? WHERE id=?`,
     ...MEMBER_FIELDS.map((k) => (k === 'name' ? b.name.trim() : b[k])), meal, fee, slotId,
     m.status === 'pending' ? int(b.security_deposit) : m.security_deposit,
-    m.status === 'pending' ? int(b.mattress) : m.mattress, b.join_date || m.join_date, m.id);
+    m.status === 'pending' ? int(b.mattress) : m.mattress, b.join_date || m.join_date, code, m.id);
   res.json({ ok: true });
 });
 
@@ -401,6 +413,57 @@ app.post('/api/members/:id/deduct-deposit', (req, res) => {
   res.json({ ok: true });
 });
 
+// Payments count towards the security deposit first, because it is the opening charge.
+// `uncollected` is what is still unpaid of it; `shortfall` is what deductions have used up.
+function depositStatus(m) {
+  const { billed, paid } = get(`SELECT
+    (SELECT COALESCE(SUM(amount),0) FROM charges WHERE member_id=? AND type='security') billed,
+    (SELECT COALESCE(SUM(amount),0) FROM payments WHERE member_id=? AND source<>'deposit') paid`, m.id, m.id);
+  const uncollected = Math.max(0, Math.min(billed - paid, balanceOf(m.id)));
+  const shortfall = Math.max(0, m.security_deposit - m.deposit_held);
+  return { uncollected, shortfall, collectible: uncollected + shortfall };
+}
+
+app.get('/api/deposits', (req, res) => {
+  const [f, p] = hf(req, 'm.hostel_id');
+  res.json(all(`${MEMBER_SELECT} WHERE m.status='active' ${f} ORDER BY m.name COLLATE NOCASE`, ...p)
+    .map((m) => ({ ...m, ...depositStatus(m) })));
+});
+
+app.post('/api/members/:id/deposit-payment', (req, res) => {
+  const m = memberOf(req.params.id);
+  need(m && m.status === 'active', 'Member is not active');
+  const amount = int(req.body.amount);
+  need(amount > 0, 'Enter an amount');
+  const { uncollected, collectible } = depositStatus(m);
+  need(collectible > 0, 'The deposit is already fully collected');
+  need(amount <= collectible, `Only ${collectible} of the deposit is still to be collected`);
+  const date = req.body.date || today();
+  tx(() => {
+    // Anything beyond the unpaid opening charge replaces money that was deducted, so bill it and hold it again.
+    const topUp = Math.max(0, amount - uncollected);
+    if (topUp) {
+      run(`INSERT INTO charges(member_id,hostel_id,type,description,amount,date) VALUES(?,?,'security','Security deposit top-up',?,?)`,
+        m.id, m.hostel_id, topUp, date);
+      run('UPDATE members SET deposit_held=deposit_held+? WHERE id=?', topUp, m.id);
+    }
+    recordPayment(m, { amount, method: req.body.method || 'Cash', note: 'Security deposit', date });
+  });
+  if (req.body.notify !== false) notifyMember(m, 'receipt', templates.receipt(m, hostelOf(m.hostel_id), amount, balanceOf(m.id)));
+  res.json({ ok: true });
+});
+
+app.post('/api/members/:id/mark-paid', (req, res) => {
+  const m = memberOf(req.params.id);
+  need(m && ['active', 'left'].includes(m.status), 'Only current or former members can be marked paid');
+  const amount = balanceOf(m.id);
+  need(amount > 0, 'Nothing to pay. The balance is already zero.', 409);
+  need(req.body.expected == null || int(req.body.expected) === amount, 'The balance has changed. Check the new amount and try again.', 409);
+  recordPayment(m, { amount, method: req.body.method || 'Cash', note: 'Marked paid' });
+  if (req.body.notify !== false) notifyMember(m, 'receipt', templates.receipt(m, hostelOf(m.hostel_id), amount, 0));
+  res.json({ ok: true, amount });
+});
+
 app.post('/api/members/:id/remind', (req, res) => {
   const m = memberOf(req.params.id);
   need(m, 'Member not found');
@@ -421,6 +484,17 @@ app.post('/api/members/:id/message', (req, res) => {
 // =====================================================================
 // Charges, fines, payments, dues, claims
 // =====================================================================
+app.get('/api/fines', (req, res) => {
+  const [f, p] = hf(req, 'c.hostel_id');
+  res.json(all(`SELECT c.*, m.name member, m.member_code, m.status member_status, h.name hostel, r.number room, s.label slot,
+      (SELECT COALESCE(SUM(amount),0) FROM payments x WHERE x.charge_id=c.id) deducted
+    FROM charges c JOIN members m ON m.id=c.member_id JOIN hostels h ON h.id=c.hostel_id
+    LEFT JOIN slots s ON s.id=m.slot_id LEFT JOIN rooms r ON r.id=s.room_id
+    WHERE c.type='fine' ${f} ORDER BY c.date DESC, c.id DESC`, ...p));
+});
+
+// A fine entered by the admin is paid from the security deposit as far as the deposit goes.
+// Automatic late fines (runJobs) do not touch the deposit.
 app.post('/api/charges', (req, res) => {
   const b = req.body;
   const m = memberOf(b.member_id);
@@ -428,16 +502,39 @@ app.post('/api/charges', (req, res) => {
   const amount = int(b.amount);
   need(amount > 0, 'Enter an amount');
   need(['fine', 'other', 'mattress', 'rent'].includes(b.type), 'Invalid charge type');
-  run('INSERT INTO charges(member_id,hostel_id,type,description,amount,date) VALUES(?,?,?,?,?,?)',
-    m.id, m.hostel_id, b.type, b.description || (b.type === 'fine' ? 'Fine' : 'Charge'), amount, b.date || today());
+  const date = b.date || today();
+  let deducted = 0;
+  tx(() => {
+    const chargeId = Number(run('INSERT INTO charges(member_id,hostel_id,type,description,amount,date) VALUES(?,?,?,?,?,?)',
+      m.id, m.hostel_id, b.type, b.description || (b.type === 'fine' ? 'Fine' : 'Charge'), amount, date).lastInsertRowid);
+    if (b.type !== 'fine') return;
+    deducted = Math.max(0, Math.min(amount, m.deposit_held));
+    if (!deducted) return;
+    run(`INSERT INTO payments(member_id,hostel_id,amount,method,source,note,date,charge_id) VALUES(?,?,?,'Security deposit','deposit',?,?,?)`,
+      m.id, m.hostel_id, deducted, b.description ? `Deducted for fine: ${b.description}` : 'Deducted for fine', date, chargeId);
+    run('UPDATE members SET deposit_held=deposit_held-? WHERE id=?', deducted, m.id);
+  });
+  const held = memberOf(m.id).deposit_held;
   if (b.type === 'fine' && b.notify !== false) {
-    notifyMember(m, 'fine', templates.fine(m, hostelOf(m.hostel_id), amount, balanceOf(m.id), b.description));
+    notifyMember(m, 'fine', templates.fine(m, hostelOf(m.hostel_id), amount, balanceOf(m.id), b.description, deducted, held));
   }
-  res.json({ ok: true });
+  res.json({ ok: true, deducted, deposit_held: held, balance: balanceOf(m.id) });
 });
 
 app.delete('/api/charges/:id', (req, res) => {
-  run('DELETE FROM charges WHERE id=?', req.params.id);
+  const c = get('SELECT * FROM charges WHERE id=?', req.params.id);
+  if (c) tx(() => {
+    // Removing a fine gives back the deposit it used. After checkout the payment stays, as credit owed to the member.
+    if (memberOf(c.member_id)?.status === 'active') {
+      for (const p of all('SELECT id, amount FROM payments WHERE charge_id=?', c.id)) {
+        run('UPDATE members SET deposit_held=deposit_held+? WHERE id=?', p.amount, c.member_id);
+        run('DELETE FROM payments WHERE id=?', p.id);
+      }
+    }
+    // SQLite can reuse the id of a deleted charge, so no payment may keep pointing at it.
+    run('UPDATE payments SET charge_id=NULL WHERE charge_id=?', c.id);
+    run('DELETE FROM charges WHERE id=?', c.id);
+  });
   res.json({ ok: true });
 });
 
@@ -599,6 +696,90 @@ app.post('/api/expenses', (req, res) => {
 app.delete('/api/expenses/:id', (req, res) => {
   run('DELETE FROM expenses WHERE id=?', req.params.id);
   res.json({ ok: true });
+});
+
+// =====================================================================
+// Staff & salaries
+// =====================================================================
+const STAFF_ROLES = ['Chef', 'Helper', 'Guard', 'Cleaner', 'Warden', 'Manager', 'Other'];
+const staffVals = (b) => {
+  need(hostelOf(b.hostel_id), 'Choose a hostel');
+  need(String(b.name || '').trim(), 'Staff name is required');
+  need(STAFF_ROLES.includes(b.role), 'Choose a role');
+  need(int(b.salary) > 0, 'Enter the monthly salary');
+  const status = b.status || 'active';
+  need(['active', 'left'].includes(status), 'Invalid status');
+  return [Number(b.hostel_id), b.name.trim(), b.role, b.phone, int(b.salary), b.joining_date || today(), status, b.notes];
+};
+const STAFF_FIELDS = ['hostel_id', 'name', 'role', 'phone', 'salary', 'joining_date', 'status', 'notes'];
+const staffOf = (id) => get('SELECT * FROM staff WHERE id=?', id);
+
+app.get('/api/staff', (req, res) => {
+  const [f, p] = hf(req, 's.hostel_id');
+  const month = period();
+  res.json(all(`SELECT s.*, h.name hostel,
+      (SELECT COALESCE(SUM(amount),0) FROM salary_payments x WHERE x.staff_id=s.id AND x.month=?) paid_month,
+      (SELECT COUNT(*) FROM salary_payments x WHERE x.staff_id=s.id) payments
+    FROM staff s JOIN hostels h ON h.id=s.hostel_id WHERE 1=1 ${f} ORDER BY s.status, h.id, s.name COLLATE NOCASE`, month, ...p)
+    .map((s) => ({
+      ...s, month,
+      unpaid: s.status === 'active' && period(s.joining_date || '') <= month ? Math.max(0, s.salary - s.paid_month) : 0,
+    })));
+});
+app.post('/api/staff', (req, res) => {
+  const r = run(`INSERT INTO staff(${STAFF_FIELDS}) VALUES(${STAFF_FIELDS.map(() => '?')})`, ...staffVals(req.body));
+  res.json({ id: Number(r.lastInsertRowid) });
+});
+app.put('/api/staff/:id', (req, res) => {
+  need(staffOf(req.params.id), 'Staff member not found', 404);
+  run(`UPDATE staff SET ${STAFF_FIELDS.map((f) => f + '=?')} WHERE id=?`, ...staffVals(req.body), req.params.id);
+  res.json({ ok: true });
+});
+app.delete('/api/staff/:id', (req, res) => {
+  need(!get('SELECT 1 x FROM salary_payments WHERE staff_id=?', req.params.id), 'This person has salary history. Mark them as left instead.');
+  run('DELETE FROM staff WHERE id=?', req.params.id);
+  res.json({ ok: true });
+});
+
+app.get('/api/salaries', (req, res) => {
+  const [f, p] = hf(req, 'x.hostel_id');
+  res.json(all(`SELECT x.*, s.name staff, s.role, h.name hostel FROM salary_payments x
+    JOIN staff s ON s.id=x.staff_id JOIN hostels h ON h.id=x.hostel_id
+    WHERE 1=1 ${f} ORDER BY x.date DESC, x.id DESC LIMIT 300`, ...p));
+});
+app.post('/api/staff/:id/salaries', (req, res) => {
+  const b = req.body;
+  const s = staffOf(req.params.id);
+  need(s, 'Staff member not found', 404);
+  const amount = int(b.amount);
+  need(amount > 0, 'Enter an amount');
+  const month = b.month || period();
+  need(/^\d{4}-(0[1-9]|1[0-2])$/.test(month), 'Choose the salary month');
+  const id = recordSalary(s, {
+    amount, month, method: b.method || 'Cash', date: b.date || today(), note: b.note, addExpense: b.add_expense !== false,
+  });
+  res.json({ id });
+});
+app.delete('/api/salaries/:id', (req, res) => {
+  const x = get('SELECT * FROM salary_payments WHERE id=?', req.params.id);
+  need(x, 'Salary payment not found', 404);
+  tx(() => {
+    run('DELETE FROM salary_payments WHERE id=?', x.id);
+    if (x.expense_id) run('DELETE FROM expenses WHERE id=?', x.expense_id);
+  });
+  res.json({ ok: true });
+});
+
+// =====================================================================
+// Backup & restore
+// =====================================================================
+app.get('/api/backup', (req, res) => {
+  res.setHeader('Content-Disposition', `attachment; filename="hostelhub-backup-${today()}.json"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(createBackup());
+});
+app.post('/api/restore', express.json({ limit: '50mb' }), (req, res) => {
+  res.json({ ok: true, counts: restoreBackup(req.body) });
 });
 
 // =====================================================================

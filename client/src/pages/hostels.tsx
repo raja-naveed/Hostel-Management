@@ -31,7 +31,7 @@ export default function Hostels() {
             return (
               <GlassCard key={h.id}>
                 <div className="flex items-start gap-3 px-6">
-                  <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-zinc-900 text-white"><Building2 className="size-5" /></div>
+                  <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><Building2 className="size-5" /></div>
                   <div className="min-w-0 flex-1">
                     <h3 className="truncate text-lg font-semibold">{h.name}</h3>
                     <p className="truncate text-sm text-muted-foreground">{h.address || 'No address'}</p>

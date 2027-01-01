@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -154,11 +155,47 @@ CREATE TABLE IF NOT EXISTS reg_links (
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, created_at TEXT DEFAULT ${NOW});
 
+CREATE TABLE IF NOT EXISTS staff (
+  id INTEGER PRIMARY KEY,
+  hostel_id INTEGER NOT NULL REFERENCES hostels(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL,
+  phone TEXT,
+  salary INTEGER NOT NULL DEFAULT 0,
+  joining_date TEXT,
+  status TEXT NOT NULL DEFAULT 'active',   -- active | left
+  notes TEXT,
+  created_at TEXT DEFAULT ${NOW}
+);
+
+CREATE TABLE IF NOT EXISTS salary_payments (
+  id INTEGER PRIMARY KEY,
+  staff_id INTEGER NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  hostel_id INTEGER NOT NULL REFERENCES hostels(id) ON DELETE CASCADE,
+  amount INTEGER NOT NULL,
+  month TEXT NOT NULL,                     -- YYYY-MM the salary is for
+  method TEXT,
+  date TEXT NOT NULL,
+  note TEXT,
+  expense_id INTEGER REFERENCES expenses(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT ${NOW}
+);
+
 CREATE INDEX IF NOT EXISTS ix_charges_member ON charges(member_id);
 CREATE INDEX IF NOT EXISTS ix_payments_member ON payments(member_id);
 CREATE INDEX IF NOT EXISTS ix_members_slot ON members(slot_id);
 CREATE INDEX IF NOT EXISTS ix_messages_status ON messages(status);
+CREATE INDEX IF NOT EXISTS ix_salary_staff ON salary_payments(staff_id);
 `);
+
+// Columns added after the first release; CREATE TABLE IF NOT EXISTS does not add them to existing databases.
+function addColumn(table, column, type) {
+  if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
+}
+addColumn('members', 'member_code', 'TEXT');
+addColumn('payments', 'charge_id', 'INTEGER'); // fine that a deposit deduction settled
 
 // node:sqlite only binds numbers, strings, null, bigint and buffers.
 const clean = (v) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v);
@@ -178,6 +215,23 @@ export function tx(fn) {
     throw e;
   }
 }
+
+export function newMemberCode() {
+  for (let digits = 5; ; digits++) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const code = `STU-${String(crypto.randomInt(10 ** digits)).padStart(digits, '0')}`;
+      if (!get('SELECT 1 x FROM members WHERE member_code=? COLLATE NOCASE', code)) return code;
+    }
+  }
+}
+
+export function backfillMemberCodes() {
+  for (const m of all(`SELECT id FROM members WHERE member_code IS NULL OR member_code=''`)) {
+    run('UPDATE members SET member_code=? WHERE id=?', newMemberCode(), m.id);
+  }
+}
+tx(backfillMemberCodes);
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_members_code ON members(member_code COLLATE NOCASE)');
 
 // SQL fragment: outstanding balance of member alias m (charges minus payments)
 export const BAL = `((SELECT COALESCE(SUM(amount),0) FROM charges c WHERE c.member_id=m.id) -

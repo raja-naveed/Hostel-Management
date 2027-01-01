@@ -108,9 +108,10 @@ export function MemberAvatar({ name, size = 'md', className }: { name?: string; 
   const h = hueOf(name);
   return (
     <span
-      className={cn('grid shrink-0 place-items-center rounded-full font-semibold ring-1 ring-black/5',
+      className={cn('grid shrink-0 place-items-center rounded-full font-semibold ring-1 ring-black/5 dark:ring-white/10',
+        'bg-[hsl(var(--hue)_75%_94%)] text-[hsl(var(--hue)_45%_32%)] dark:bg-[hsl(var(--hue)_40%_27%)] dark:text-[hsl(var(--hue)_80%_86%)]',
         size === 'sm' && 'size-8 text-xs', size === 'md' && 'size-10 text-sm', size === 'lg' && 'size-16 text-xl', className)}
-      style={{ background: `hsl(${h} 75% 94%)`, color: `hsl(${h} 45% 32%)` }}
+      style={{ '--hue': h } as React.CSSProperties}
     >
       {initials(name)}
     </span>
