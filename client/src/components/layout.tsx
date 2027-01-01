@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  BarChart3, Bell, BedDouble, Building2, ChevronRight, Home, LogOut, Menu, MessageCircle, Plus, QrCode, Receipt,
-  Search, Settings2, Users, Wallet,
+  BarChart3, Bell, BedDouble, Building2, ChevronRight, Gavel, Home, LogOut, Menu, MessageCircle, Plus, QrCode, Receipt,
+  Search, Settings2, ShieldCheck, UserCog, Users, Wallet,
 } from 'lucide-react';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -15,7 +15,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { MemberAvatar } from '@/components/common';
-import { ExpenseDialog, MemberDialog } from '@/components/forms';
+import { ExpenseDialog, FineDialog, MemberDialog, StaffDialog } from '@/components/forms';
+import { ThemeToggle } from '@/components/theme';
 import { useStore } from '@/lib/store';
 import { useDialogs } from '@/lib/dialogs';
 import { api, auth, post } from '@/lib/api';
@@ -28,7 +29,10 @@ const NAV: NavItem[] = [
   { to: '/rooms', label: 'Rooms & beds', short: 'Rooms', icon: BedDouble },
   { to: '/members', label: 'Members', short: 'Members', icon: Users, count: 'pending_members' },
   { to: '/fees', label: 'Fees & dues', short: 'Fees', icon: Wallet, count: 'pending_claims' },
+  { to: '/deposits', label: 'Security deposits', short: 'Deposits', icon: ShieldCheck },
+  { to: '/fines', label: 'Fines', short: 'Fines', icon: Gavel },
   { to: '/expenses', label: 'Expenses', short: 'Expenses', icon: Receipt },
+  { to: '/staff', label: 'Staff & salaries', short: 'Staff', icon: UserCog },
   { to: '/whatsapp', label: 'WhatsApp', short: 'WhatsApp', icon: MessageCircle, count: 'pending_messages' },
   { to: '/registration', label: 'QR registration', short: 'QR link', icon: QrCode },
   { to: '/reports', label: 'Reports', short: 'Reports', icon: BarChart3 },
@@ -38,7 +42,7 @@ const isActive = (to: string, path: string) => (to === '/' ? path === '/' : path
 
 function Logo() {
   return (
-    <Link to="/" className="grid size-10 place-items-center rounded-xl bg-zinc-900 text-white shadow-sm transition hover:scale-105" title="HostelHub">
+    <Link to="/" className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm transition hover:scale-105" title="HostelHub">
       <Building2 className="size-5" />
     </Link>
   );
@@ -56,16 +60,16 @@ function Rail() {
   return (
     <aside className="sticky top-0 hidden h-svh w-[84px] shrink-0 flex-col items-center border-r bg-sidebar py-3 md:flex">
       <Logo />
-      <nav className="mt-4 flex w-full flex-1 flex-col items-center gap-1 overflow-y-auto px-2">
+      <nav className="mt-3 flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto px-2">
         {NAV.map((it) => {
           const active = isActive(it.to, pathname);
           const n = it.count ? counts[it.count] : 0;
           return (
             <NavLink key={it.to} to={it.to} title={it.label}
-              className={cn('group relative flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2 text-[11px] font-medium transition-colors',
+              className={cn('group relative flex w-full shrink-0 flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-medium transition-colors [@media(max-height:760px)]:gap-0.5 [@media(max-height:760px)]:py-1 [@media(max-height:760px)]:text-[10px]',
                 active ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'text-sidebar-foreground hover:bg-muted hover:text-foreground')}>
               {active && <span className="absolute top-1/2 -left-2 h-6 w-1 -translate-y-1/2 animate-in rounded-r-full bg-blue-600 fade-in-0 slide-in-from-left-1" />}
-              <it.icon className="size-[18px] transition-transform group-hover:scale-110" />
+              <it.icon className="size-[18px] transition-transform group-hover:scale-110 [@media(max-height:760px)]:size-4" />
               <span className="leading-none">{it.short}</span>
               {n > 0 && <span className="absolute top-1 right-2.5 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">{n}</span>}
             </NavLink>
@@ -111,6 +115,8 @@ function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (v: boolean
         <CommandGroup heading="Actions">
           <CommandItem onSelect={() => go(() => dialogs.open((c) => <MemberDialog onClose={c} />))}><Plus /> Add member</CommandItem>
           <CommandItem onSelect={() => go(() => dialogs.open((c) => <ExpenseDialog onClose={c} />))}><Receipt /> Add expense</CommandItem>
+          <CommandItem onSelect={() => go(() => dialogs.open((c) => <FineDialog onClose={c} />))}><Gavel /> Apply a fine</CommandItem>
+          <CommandItem onSelect={() => go(() => dialogs.open((c) => <StaffDialog onClose={c} />))}><UserCog /> Add staff member</CommandItem>
           <CommandItem onSelect={() => go(() => navigate('/whatsapp?tab=announce'))}><MessageCircle /> Send announcement</CommandItem>
         </CommandGroup>
         <CommandSeparator />
@@ -121,9 +127,9 @@ function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (v: boolean
           <CommandSeparator />
           <CommandGroup heading="Members">
             {members.map((m) => (
-              <CommandItem key={m.id} value={`${m.name} ${m.phone} ${m.cnic || ''} room ${m.room || ''}`} onSelect={() => go(() => navigate('/members/' + m.id))}>
+              <CommandItem key={m.id} value={`${m.name} ${m.member_code} ${m.phone} ${m.cnic || ''} room ${m.room || ''}`} onSelect={() => go(() => navigate('/members/' + m.id))}>
                 <MemberAvatar name={m.name} size="sm" className="size-6 text-[10px]" />
-                <span className="flex-1 truncate">{m.name}</span>
+                <span className="flex-1 truncate">{m.name} <span className="ml-1 font-mono text-[11px] text-muted-foreground">{m.member_code}</span></span>
                 <span className="text-xs text-muted-foreground">{m.room ? `Room ${m.room} · ${m.slot}` : m.status}</span>
               </CommandItem>
             ))}
@@ -143,7 +149,7 @@ function Header({ onMenu, onSearch }: { onMenu: () => void; onSearch: () => void
       <Button variant="ghost" size="icon" className="md:hidden" onClick={onMenu}><Menu /></Button>
       <Select value={hostelId || 'all'} onValueChange={(v) => setHostelId(v === 'all' ? '' : v)}>
         <SelectTrigger className="h-9 w-auto max-w-56 gap-2 border-0 bg-transparent px-2 font-semibold shadow-none hover:bg-muted">
-          <span className="grid size-6 place-items-center rounded-md bg-zinc-900 text-white"><Building2 className="size-3.5" /></span>
+          <span className="grid size-6 place-items-center rounded-md bg-primary text-primary-foreground"><Building2 className="size-3.5" /></span>
           <SelectValue />
         </SelectTrigger>
         <SelectContent align="start">
@@ -163,6 +169,7 @@ function Header({ onMenu, onSearch }: { onMenu: () => void; onSearch: () => void
         <kbd className="rounded border bg-card px-1.5 font-mono text-[10px] font-medium">Ctrl K</kbd>
       </button>
       <Button variant="ghost" size="icon" className="sm:hidden" onClick={onSearch}><Search /></Button>
+      <ThemeToggle />
       <Button variant="ghost" size="icon" className="relative" asChild title="WhatsApp approvals">
         <Link to="/whatsapp">
           <Bell />
@@ -181,12 +188,12 @@ function MobileNav({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => 
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetContent side="left" className="w-72 p-4">
         <SheetTitle className="flex items-center gap-3"><Logo /> HostelHub</SheetTitle>
-        <nav className="mt-4 grid gap-1">
+        <nav className="mt-4 grid min-h-0 gap-0.5 overflow-y-auto">
           {NAV.map((it) => {
             const n = it.count ? counts[it.count] : 0;
             return (
               <NavLink key={it.to} to={it.to} onClick={() => setOpen(false)}
-                className={cn('flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium', isActive(it.to, pathname) ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'text-muted-foreground hover:bg-muted')}>
+                className={cn('flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium', isActive(it.to, pathname) ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'text-muted-foreground hover:bg-muted')}>
                 <it.icon className="size-4" /><span className="flex-1">{it.label}</span>
                 {n > 0 && <span className="rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white">{n}</span>}
               </NavLink>

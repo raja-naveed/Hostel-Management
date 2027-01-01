@@ -15,7 +15,7 @@ export default function Login() {
     <div className="grid min-h-svh place-items-center p-6">
       <Card className="glass w-full max-w-sm animate-in fade-in-0 zoom-in-95 border-border duration-300">
         <CardHeader>
-          <div className="mb-3 grid size-12 place-items-center rounded-xl bg-zinc-900 text-white">
+          <div className="mb-3 grid size-12 place-items-center rounded-xl bg-primary text-primary-foreground">
             <Building2 />
           </div>
           <CardTitle className="text-2xl">Welcome back</CardTitle>

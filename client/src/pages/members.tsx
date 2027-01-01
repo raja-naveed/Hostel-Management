@@ -8,6 +8,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Balance, Empty, ErrorBox, GlassCard, MealBadge, MemberAvatar, PageHeader, PageSkeleton, StatusBadge } from '@/components/common';
 import { ApproveMemberDialog, MemberDialog, PaymentDialog } from '@/components/forms';
+import { MarkPaidButton } from '@/components/mark-paid';
 import { api, post } from '@/lib/api';
 import { useData, useStore } from '@/lib/store';
 import { useDialogs } from '@/lib/dialogs';
@@ -30,7 +31,7 @@ export default function Members() {
   const rows = useMemo(() => {
     const s = search.toLowerCase();
     return (list || []).filter((m) => (tab === 'all' ? m.status !== 'rejected' : m.status === tab) &&
-      (!s || [m.name, m.phone, m.cnic, m.room, m.father_name, m.institute].some((x) => String(x || '').toLowerCase().includes(s))));
+      (!s || [m.name, m.member_code, m.phone, m.cnic, m.room, m.father_name, m.institute].some((x) => String(x || '').toLowerCase().includes(s))));
   }, [list, tab, search]);
 
   if (error) return <ErrorBox error={error} />;
@@ -59,7 +60,7 @@ export default function Members() {
         </Tabs>
         <div className="relative w-full sm:w-80">
           <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter by name, phone, room…" className="bg-card pl-9" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter by name, ID, phone, room…" className="bg-card pl-9" />
         </div>
       </div>
       <GlassCard className="py-2">
@@ -78,7 +79,7 @@ export default function Members() {
                   <TableCell className="pl-6">
                     <div className="flex items-center gap-3">
                       <MemberAvatar name={m.name} />
-                      <div><div className="font-medium">{m.name}</div><div className="text-xs text-muted-foreground">{m.phone}{hostelId ? '' : ` · ${m.hostel}`}</div></div>
+                      <div><div className="font-medium">{m.name}</div><div className="text-xs text-muted-foreground"><span className="font-mono">{m.member_code}</span> · {m.phone}{hostelId ? '' : ` · ${m.hostel}`}</div></div>
                     </div>
                   </TableCell>
                   <TableCell>{m.room ? <>Room {m.room} <span className="text-muted-foreground">· {m.slot}</span></> : <span className="text-muted-foreground">—</span>}</TableCell>
@@ -96,9 +97,12 @@ export default function Members() {
                           await post(`/members/${m.id}/reject`); toast.success('Registration rejected'); refresh();
                         }}><X /></Button>
                       </div>
-                    ) : m.status === 'active' ? (
-                      <Button size="sm" variant="outline" onClick={() => dialogs.open((c) => <PaymentDialog member={m} onClose={c} />)}><Banknote /> Pay</Button>
-                    ) : null}
+                    ) : (
+                      <div className="flex justify-end gap-1.5">
+                        {m.status === 'active' && <Button size="sm" variant="outline" onClick={() => dialogs.open((c) => <PaymentDialog member={m} onClose={c} />)}><Banknote /> Pay</Button>}
+                        {m.balance > 0 && (m.status === 'active' || m.status === 'left') && <MarkPaidButton member={m} />}
+                      </div>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

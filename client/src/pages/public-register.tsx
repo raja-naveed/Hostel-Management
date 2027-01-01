@@ -41,7 +41,7 @@ export default function Register() {
     <div className="grid animate-in gap-4 fade-in-0 slide-in-from-bottom-2 duration-300">
       <GlassCard className="py-6">
         <div className="flex items-center gap-4 px-6">
-          <div className="grid size-14 place-items-center rounded-2xl bg-zinc-900 text-white"><Building2 /></div>
+          <div className="grid size-14 place-items-center rounded-2xl bg-primary text-primary-foreground"><Building2 /></div>
           <div><h1 className="text-2xl font-semibold">{h.name}</h1><p className="text-sm text-muted-foreground">{h.address}{h.phone ? ` · ${h.phone}` : ''}</p></div>
         </div>
       </GlassCard>
@@ -77,7 +77,7 @@ export default function Register() {
             <div className="inline-flex w-fit gap-1 rounded-lg border bg-card p-1">
               {[true, false].map((v) => (
                 <button key={String(v)} type="button" onClick={() => setMeal(v)}
-                  className={cn('inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium transition', meal === v ? 'bg-zinc-900 text-white' : 'text-muted-foreground hover:text-foreground')}>
+                  className={cn('inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium transition', meal === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
                   {v ? <><UtensilsCrossed className="size-4" /> With meal</> : <>Without meal (−{num(h.meal_deduction)})</>}
                 </button>
               ))}

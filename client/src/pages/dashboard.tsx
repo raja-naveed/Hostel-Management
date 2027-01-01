@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, BarChart3, Banknote, Building2, Check, MessageCircle, Megaphone, Plus, Receipt, RefreshCw, Send, Wallet,
+  AlertTriangle, BarChart3, Banknote, Building2, CalendarDays, Check, MessageCircle, Megaphone, Plus, Receipt, RefreshCw, Send, Wallet,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -37,6 +37,31 @@ const Row = ({ children }: { children: React.ReactNode }) => (
   <div className="flex items-center gap-3 rounded-xl border bg-muted/40 px-3 py-2.5">{children}</div>
 );
 
+function FeeStatus({ paid, due, month }: { paid: number; due: number; month: string }) {
+  const total = paid + due;
+  const pct = total ? Math.round((paid / total) * 100) : 0;
+  return (
+    <GlassCard className="mt-4 py-3">
+      <CardContent className="flex flex-wrap items-center gap-x-8 gap-y-3">
+        <div>
+          <div className="text-sm font-semibold">Fee status · {month}</div>
+          <div className="text-xs text-muted-foreground">Active members, including any unpaid older balance</div>
+        </div>
+        <div className="min-w-48 flex-1">
+          <div className="flex h-2.5 overflow-hidden rounded-full bg-muted" role="meter" aria-label="Members fully paid" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+            <div className="bar-grow bg-emerald-500" style={{ width: `${pct}%` }} />
+            {due > 0 && <div className="bar-grow flex-1 bg-rose-400/80" />}
+          </div>
+        </div>
+        <div className="flex items-center gap-4 text-sm">
+          <Link to="/members" className="flex items-center gap-1.5 hover:underline"><i className="size-2.5 rounded-full bg-emerald-500" /><b className="tabular-nums">{paid}</b> fully paid</Link>
+          <Link to="/fees" className="flex items-center gap-1.5 hover:underline"><i className="size-2.5 rounded-full bg-rose-400" /><b className="tabular-nums">{due}</b> still due</Link>
+        </div>
+      </CardContent>
+    </GlassCard>
+  );
+}
+
 export default function Dashboard() {
   const { hostels, hostelId, hostel, q, counts, refresh, notifyQueued } = useStore();
   const dialogs = useDialogs();
@@ -60,6 +85,10 @@ export default function Dashboard() {
         title={<>Hi <span className="capitalize">{auth.user}</span>, welcome back <span className="inline-block origin-[70%_70%] animate-[wave_1.6s_ease-in-out_1]">👋</span></>}
         eyebrow={`${greeting()} · ${hostel ? hostel.name : 'All hostels'} · ${monthLong(d.month)}`}
         actions={<>
+          <span className="inline-flex h-9 items-center gap-2 rounded-full border bg-card px-3.5 text-sm font-medium shadow-xs" data-testid="date-chip">
+            <CalendarDays className="size-4 text-blue-600" />
+            {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+          </span>
           <GenerateDuesButton />
           <Button variant="outline" asChild><Link to="/whatsapp?tab=announce"><Megaphone /> Announcement</Link></Button>
           <Button onClick={() => dialogs.open((c) => <MemberDialog onClose={c} />)}><Plus /> Add member</Button>
@@ -71,7 +100,7 @@ export default function Dashboard() {
           <MessageCircle />
           <AlertDescription className="flex flex-1 flex-wrap items-center justify-between gap-2 text-amber-900">
             <p><b>WhatsApp is in manual mode.</b> Approving a message opens WhatsApp with the text ready to send.</p>
-            <Button size="sm" variant="outline" className="h-7 border-amber-300 bg-white" asChild><Link to="/settings">Connect Cloud API</Link></Button>
+            <Button size="sm" variant="outline" className="h-7 border-amber-300 bg-card" asChild><Link to="/settings">Connect Cloud API</Link></Button>
           </AlertDescription>
         </Alert>
       )}
@@ -86,6 +115,8 @@ export default function Dashboard() {
         <StatCard icon={BarChart3} label="Gross profit" value={f.profit} tone={f.profit < 0 ? 'down' : undefined} foot={<>Gross margin <b className={f.margin < 0 ? 'text-destructive' : 'text-success'}>{f.margin}%</b></>}
           spark={d.series.map((s: any) => s.revenue - s.expenses)} sparkColor="var(--chart-4)" delta={pctChange(d.series.map((s: any) => s.revenue - s.expenses))} />
       </div>
+
+      <FeeStatus paid={d.members.n - b.defaulters} due={b.defaulters} month={monthLong(d.month)} />
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
         <GlassCard>

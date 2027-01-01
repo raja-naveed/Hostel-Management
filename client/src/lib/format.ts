@@ -31,5 +31,5 @@ export const TYPE_LABEL: Record<string, string> = {
   admin: 'Payment', claim: 'Claim approved', deposit: 'From deposit',
 };
 export const METHODS = ['Cash', 'Bank transfer', 'JazzCash', 'EasyPaisa', 'Card', 'Other'];
-export const EXPENSE_CATS = ['Electricity', 'Gas', 'Water', 'Internet', 'Staff salaries', 'Groceries / mess', 'Building rent',
+export const EXPENSE_CATS = ['Electricity', 'Gas', 'Water', 'Internet', 'Staff salaries', 'Groceries / mess', 'Vegetables', 'Chicken', 'Milk', 'Building rent',
   'Maintenance & repairs', 'Cleaning & laundry', 'Furniture & bedding', 'Taxes & fees', 'Other'];

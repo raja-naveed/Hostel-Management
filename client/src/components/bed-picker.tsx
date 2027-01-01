@@ -35,7 +35,7 @@ export function BedPicker({ rooms, value, onChange, className }: {
                     key={s.id} type="button" disabled={taken} onClick={() => onChange(s.id, r)}
                     className={cn('inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition',
                       taken ? 'cursor-not-allowed border-border text-muted-foreground line-through'
-                        : sel ? 'border-transparent bg-zinc-900 text-white'
+                        : sel ? 'border-transparent bg-primary text-primary-foreground'
                           : 'border-blue-200 bg-blue-50 text-blue-600 hover:bg-blue-100')}
                   >
                     <BedDouble className="size-3.5" />{s.label}
